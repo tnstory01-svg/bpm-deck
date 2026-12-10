@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
+<meta name="googlebot" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>비공개 자료</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0B1120; color: #E2E8F0; font-family: "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif; }
+  .box { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  form { width: 320px; display: flex; flex-direction: column; gap: 12px; }
+  h1 { margin: 0; font-size: 18px; font-weight: 700; color: #F8FAFC; }
+  p { margin: 0 0 4px; font-size: 13px; color: #94A3B8; }
+  input[type=password] { height: 42px; border: 1px solid #334155; border-radius: 4px; background: #0F172A; color: #F8FAFC; padding: 0 12px; font-size: 15px; }
+  input[type=password]:focus { outline: 2px solid #1D4ED8; outline-offset: 1px; }
+  button { height: 42px; border: 0; border-radius: 4px; background: #1D4ED8; color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #94A3B8; }
+  .err { min-height: 18px; font-size: 13px; color: #F87171; }
+</style>
+</head>
+<body>
+<div class="box"><form id="f" autocomplete="off">
+  <h1>비공개 자료</h1>
+  <p>비밀번호를 입력하면 열립니다.</p>
+  <input id="pw" type="password" aria-label="비밀번호" autofocus>
+  <label><input id="rm" type="checkbox"> 이 기기에서 기억</label>
+  <button id="go" type="submit">열기</button>
+  <div class="err" id="er" role="status"></div>
+</form></div>
+<script>
+(function () {
+  var C = { salt: "d4f1cf40feeb413013c211510036aa62", iv: "06558d5d0cf2aca3f7f010f1", it: 310000, file: "deck.bin", v: "c49dcc6d2ef9" };
+  var KEY = "bpmdeck.pw", er = document.getElementById("er"), go = document.getElementById("go"), dataP = null;
+  function hex(h) { var a = new Uint8Array(h.length / 2), i; for (i = 0; i < a.length; i++) { a[i] = parseInt(h.substr(i * 2, 2), 16); } return a; }
+  function data() {
+    if (!dataP) { dataP = fetch(C.file + "?v=" + C.v).then(function (r) { if (!r.ok) { throw new Error("자료 파일을 불러오지 못했습니다 (" + r.status + ")"); } return r.arrayBuffer(); }); }
+    return dataP;
+  }
+  async function unlock(pw, remember) {
+    go.disabled = true; er.textContent = "여는 중…";
+    try {
+      var base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
+      var key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: hex(C.salt), iterations: C.it, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+      var buf = await data(), plain;
+      try { plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: hex(C.iv) }, key, buf); }
+      catch (x) { var w = new Error("비밀번호가 맞지 않습니다"); w.bad = true; throw w; }
+      var html = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+      try { if (remember) { localStorage.setItem(KEY, pw); } } catch (x) { }
+      history.replaceState(null, "", location.pathname + location.search);
+      document.open(); document.write(html); document.close();
+    } catch (e) {
+      if (e && e.bad) { try { localStorage.removeItem(KEY); } catch (x) { } }
+      er.textContent = (e && e.message) || String(e); go.disabled = false;
+    }
+  }
+  if (!window.crypto || !crypto.subtle || !window.DecompressionStream) {
+    er.textContent = "이 브라우저에서는 열 수 없습니다. 최신 Edge · Chrome · Safari 를 써 주세요."; go.disabled = true; return;
+  }
+  document.getElementById("f").addEventListener("submit", function (e) { e.preventDefault(); unlock(document.getElementById("pw").value, document.getElementById("rm").checked); });
+  function fromHash() { var m = /[#&]k=([^&]+)/.exec(location.hash); if (m) { unlock(decodeURIComponent(m[1]), false); return true; } return false; }
+  window.addEventListener("hashchange", fromHash);
+  var saved = null;
+  try { saved = localStorage.getItem(KEY); } catch (x) { }
+  if (!fromHash() && saved) { unlock(saved, true); }
+})();
+</script>
+</body>
+</html>
